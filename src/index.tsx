@@ -2,6 +2,7 @@ import { APPLE_PAY_PATH, applePayFile } from './booking/applepay';
 import { Hono } from 'hono';
 import type { Env } from './env';
 import { getFromPrices, getMarquee, getMediaMap, getPage, getSettings, getUpcomingCohorts } from './db/content';
+import { bookSpecLive } from './db/catalog';
 import { pagePrices } from './db/prices';
 import { Layout } from './views/layout';
 import { HomePage, NotFound } from './views/home';
@@ -149,7 +150,15 @@ app.get('/healthz', async (c) => {
 
 // Sitemap for search engines: every published page.
 app.get('/sitemap.xml', async (c) => {
-  const { results } = await c.env.DB.prepare("SELECT slug, updated_at FROM pages WHERE published = 1 AND slug <> 'gift-card-design' ORDER BY slug").all<{ slug: string; updated_at: string }>();
+  const { results: allPages } = await c.env.DB.prepare("SELECT slug, updated_at FROM pages WHERE published = 1 AND slug <> 'gift-card-design' ORDER BY slug").all<{ slug: string; updated_at: string }>();
+  // Pages that only sell switched-off services/events are not listed until they are back on.
+  const results: typeof allPages = [];
+  for (const pg of allPages) {
+    const page = await getPage(c.env, pg.slug);
+    const spec = page?.sections.find((x) => x.data?.book)?.data.book;
+    if (spec && !(await bookSpecLive(c.env, spec))) continue;
+    results.push(pg);
+  }
   const base = siteUrl(c).replace(/\/$/, '');
   const urls = results.map((p) => `<url><loc>${base}${p.slug === 'home' ? '/' : '/' + p.slug}</loc><lastmod>${p.updated_at.slice(0, 10)}</lastmod></url>`).join('');
   return c.body(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls}</urlset>`, 200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
