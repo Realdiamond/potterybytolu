@@ -127,3 +127,29 @@ export async function saveMessage(env: Env, form: 'contact' | 'feedback' | 'glaz
   // the studio gets an email for every message (sent by the outbox, so a mail problem never loses the message)
   if (row) await env.DB.prepare("INSERT OR IGNORE INTO outbox (kind, dedupe_key, payload) VALUES ('email', ?, ?)").bind(`message:${row.id}:${row.created_at}:${crypto.randomUUID().slice(0, 8)}`, JSON.stringify({ template: 'message.received', messageId: row.id })).run();
 }
+
+/** Names of services/events switched off in admin (live = 0), lower-cased. Cards carrying one of
+ *  these names are hidden, so deactivating something removes it everywhere customers look, and
+ *  switching it back on in admin brings the card back. */
+export async function deactivatedNames(env: Env): Promise<Set<string>> {
+  const [svc, ev] = await Promise.all([
+    env.DB.prepare('SELECT name FROM services WHERE live = 0').all<{ name: string }>(),
+    env.DB.prepare('SELECT name FROM events WHERE live = 0').all<{ name: string }>(),
+  ]);
+  return new Set([...svc.results, ...ev.results].map((r) => r.name.trim().toLowerCase()));
+}
+
+/** Does a detail page's booking spec still sell anything live? Pages that only sell switched-off
+ *  services/events (explicit slug lists, or a kind/family with nothing live left) count as gone;
+ *  enquiry and sign-up pages always count as live. */
+export async function bookSpecLive(env: Env, spec: any): Promise<boolean> {
+  if (!spec || !spec.type || spec.type === 'enquiry') return true;
+  if (spec.type === 'events') {
+    if (Array.isArray(spec.slugs) && spec.slugs.length) return (await eventsBy(env, { slugs: spec.slugs })).length > 0;
+    if (spec.family) return (await eventsBy(env, { family: spec.family })).length > 0;
+    return true;
+  }
+  if (Array.isArray(spec.serviceSlugs) && spec.serviceSlugs.length) return (await servicesBy(env, { slugs: spec.serviceSlugs })).length > 0;
+  if (Array.isArray(spec.kinds) && spec.kinds.length) return (await servicesBy(env, { kinds: spec.kinds })).length > 0;
+  return true;
+}

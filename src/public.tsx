@@ -4,7 +4,7 @@ import { Hono, type Context } from 'hono';
 import type { Env } from './env';
 import { getMediaMap, getPage, getSettings, type SiteSettings } from './db/content';
 import {
-  cohortsFor, eventsBy, getSetting, livePackages, occurrencesFor, portfolio, saveMessage, servicesBy, staffFor, windowsFor,
+  bookSpecLive, cohortsFor, deactivatedNames, eventsBy, getSetting, livePackages, occurrencesFor, portfolio, saveMessage, servicesBy, staffFor, windowsFor,
 } from './db/catalog';
 import { Layout } from './views/layout';
 import { pagePrices } from './db/prices';
@@ -73,8 +73,19 @@ async function listBody(c: Context<{ Bindings: Env }>, page: NonNullable<Awaited
   const band = page.sections.find((s) => s.kind === 'band')?.data ?? {};
   const cards: ListCard[] = page.sections.find((s) => s.kind === 'list')?.data.cards ?? [];
   const slugOf = (href: string) => href.replace(/^\//, '');
-  const [prices, media, next] = await Promise.all([pagePrices(c.env, cards.map((x) => slugOf(x.href))), getMediaMap(c.env, cards.map((x) => x.image_id)), nextByPage(c.env)]);
-  return <ListPage2 band={band} cards={cards.map((x) => ({ ...x, from: prices.get(slugOf(x.href)) ?? null, next: next.get(slugOf(x.href)) ?? null }))} media={media} settings={settings} />;
+  // A card for something switched off in admin (live = 0) disappears with it: either the card
+  // carries the deactivated service/event's name, or its page only sells deactivated things.
+  const off = await deactivatedNames(c.env);
+  const visible: ListCard[] = [];
+  for (const card of cards) {
+    if (off.has(String(card.title ?? '').trim().toLowerCase())) continue;
+    const target = await getPage(c.env, slugOf(card.href));
+    const spec = target?.sections.find((x) => x.data?.book)?.data.book;
+    if (spec && !(await bookSpecLive(c.env, spec))) continue;
+    visible.push(card);
+  }
+  const [prices, media, next] = await Promise.all([pagePrices(c.env, visible.map((x) => slugOf(x.href))), getMediaMap(c.env, visible.map((x) => x.image_id)), nextByPage(c.env)]);
+  return <ListPage2 band={band} cards={visible.map((x) => ({ ...x, from: prices.get(slugOf(x.href)) ?? null, next: next.get(slugOf(x.href)) ?? null }))} media={media} settings={settings} />;
 }
 for (const slug of ['classes', 'events'] as const) site.get(`/${slug}`, (c) => render(c, slug, (page, settings) => listBody(c, page, settings)));
 
@@ -109,6 +120,10 @@ async function nextByPage(env: Env): Promise<Map<string, string>> {
 // ------------------------------------------------------------------ class & event detail pages
 site.get('/:section{classes|events}/:slug{[a-z0-9-]+}', async (c) => {
   const slug = `${c.req.param('section')}/${c.req.param('slug')}`;
+  // A page that only sells switched-off services/events is gone until they are switched back on.
+  const existing = await getPage(c.env, slug);
+  const spec0 = existing?.sections.find((x) => x.data?.book)?.data.book;
+  if (spec0 && !(await bookSpecLive(c.env, spec0))) return c.notFound();
   return render(c, slug, async (page, settings) => {
     if (page.sections.some((s) => s.kind === 'list')) return listBody(c, page, settings); // a group page
     const d = first(page) as DetailData;

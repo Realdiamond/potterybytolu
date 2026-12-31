@@ -13,7 +13,7 @@ const ok = (c, m, n = '') => { console.log(`${c ? 'PASS' : 'FAIL'} | ${m}${n ? '
     ok(await p.locator('#upcoming').count() === 0 && !(await p.content()).includes('Next start dates'), `${name}: “Next start dates” is gone from the homepage`);
     const groups = await p.locator('#services .svc-group').evaluateAll((gs) => gs.map((g) => ({ head: g.querySelector('.svc-head h3')?.textContent ?? '', cards: [...g.querySelectorAll('.svc-title')].map((t) => t.textContent) })));
     ok(groups.length === 3, `${name}: three sections`, JSON.stringify(groups));
-    ok(groups[0].head === '' && groups[0].cards.join('|') === '6-Week Wheel Throwing|Hand Building Class|Drop-In & One-Off Classes|Paint Your Own Pottery|Kids Pottery', `${name}: section 1 has no heading and starts with the services`);
+    ok(groups[0].head === '' && groups[0].cards.join('|') === '6-Week Wheel Throwing|Hand Building Class|One-Off & Couples Classes|Paint Your Own Pottery|Kids Pottery', `${name}: section 1 has no heading and starts with the services`);
     ok(groups[1].head === 'Make at your own pace' && groups[1].cards.join('|') === 'Open Studio', `${name}: “Make at your own pace” has only Open Studio`);
     ok(groups[2].head === 'Celebrate & explore' && groups[2].cards.length === 3, `${name}: “Celebrate & explore” has its 3 services`);
     const banner = await p.locator('a', { hasText: 'See start dates' }).first().getAttribute('href').catch(() => null);
